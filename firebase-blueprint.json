@@ -67,14 +67,14 @@
         },
         "division": {
           "type": "string",
-          "enum": ["IVI", "Common"],
+          "enum": ["IVI", "HS", "Common"],
           "description": "Top-level division bucket."
         },
         "group": {
           "type": "string",
           "minLength": 1,
           "maxLength": 80,
-          "description": "Sub-group label such as IVI Division, IVI PE Team, Business Management, HR/Supporting, Innovation, or SHEE."
+          "description": "Parent organization or sub-group label."
         },
         "headcount": {
           "type": "number",
@@ -83,6 +83,10 @@
         "completedCount": {
           "type": "number",
           "description": "Number of employees who completed every currently available lesson."
+        },
+        "lessonDone": {
+          "type": "object",
+          "description": "Per-lesson completed headcount map keyed by lesson code (e.g. EP_01 -> count)."
         },
         "reported": {
           "type": "boolean",

@@ -81,13 +81,17 @@ export function ImportExcelModal({
       const defaults: Record<string, UnmatchedConfig> = {};
       for (const entry of parsed.entries) {
         if (!entry.matchedTeamId) {
+          const upper = entry.excelTeamName.toUpperCase();
+          const detectedDiv: Division = upper.includes('IVI')
+            ? 'IVI'
+            : /\b(HS|COOKING|DW|KITCHEN|LIVING|MOTOR|OVEN|REF|VCC|WM)\b/.test(upper)
+            ? 'HS'
+            : 'Common';
           defaults[entry.excelTeamName] = {
             action: 'skip',
             mapToTeamId: teams[0]?.id || '',
-            division: entry.excelTeamName.toUpperCase().includes('IVI') ? 'IVI' : 'Common',
-            group: entry.excelTeamName.toUpperCase().includes('IVI')
-              ? 'LGEVH IVI Division'
-              : 'LGEVH Business Management Department',
+            division: detectedDiv,
+            group: DIVISION_GROUPS[detectedDiv][0],
           };
         }
       }
@@ -416,6 +420,7 @@ export function ImportExcelModal({
                                       className="px-2 py-1 rounded border border-slate-200 text-xs bg-white"
                                     >
                                       <option value="IVI">IVI</option>
+                                      <option value="HS">HS</option>
                                       <option value="Common">Common</option>
                                     </select>
                                   )}

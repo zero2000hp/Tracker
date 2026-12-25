@@ -7,6 +7,7 @@ interface OverviewSectionProps {
   metrics: DashboardMetrics;
   onDismissRevalidation: () => void;
   onOpenCatalog: () => void;
+  onOpenProgress: () => void;
   onOpenTeams: () => void;
   onEditTeam: (team: TeamRecord) => void;
 }
@@ -70,25 +71,37 @@ export function OverviewSection({
   metrics,
   onDismissRevalidation,
   onOpenCatalog,
+  onOpenProgress,
   onOpenTeams,
   onEditTeam,
 }: OverviewSectionProps) {
   const barMaxHeight = 148;
   const iviBarHeight = Math.max(3, Math.round((metrics.ivi.rate / 100) * barMaxHeight));
+  const hsBarHeight = Math.max(3, Math.round((metrics.hs.rate / 100) * barMaxHeight));
   const commonBarHeight = Math.max(3, Math.round((metrics.common.rate / 100) * barMaxHeight));
 
   return (
     <div className="space-y-5">
-      {/* Amber methodology notice bar matching original HTML */}
-      <div className="rounded-xl bg-[#FFF7E3] border border-[#F2DBA1] px-4 py-3.5 text-[13px] leading-relaxed text-[#202B41]">
-        <strong className="font-bold">
-          Completion rate = employees who completed every Available lesson ÷ total eligible staff × 100%.
-        </strong>{' '}
-        Headcounts are based on{' '}
-        <span className="font-medium">{settings.sourceFileName || 'HC User NOV.xlsx'}</span>, matching team names in
-        column Y, with column W = Staff and column L restricted to Staff, Expert, Assistant manager, Manager, and Senior
-        Manager. Update the completion count when you change lesson availability; historical counts are not
-        automatically revalidated.
+      {/* Amber methodology notice bar */}
+      <div className="rounded-xl bg-[#FFF7E3] border border-[#F2DBA1] px-4 py-3.5 text-[13px] leading-relaxed text-[#202B41] flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0 flex-1">
+          <strong className="font-bold">
+            Completion rate = employees who completed every Available lesson ÷ total eligible staff × 100%.
+          </strong>{' '}
+          Tracking {metrics.totalTeams} teams ({metrics.totalStaff.toLocaleString('en-US')} staff) across IVI, HS, and
+          Common divisions (avg lesson rate:{' '}
+          <span className="font-semibold tabular-nums">{formatPct(metrics.avgLessonRate)}</span>). Update individual
+          lesson counts in the <span className="font-semibold">By Lesson</span> matrix to automatically recalculate
+          subtotals and overall rates.
+        </div>
+        <button
+          type="button"
+          onClick={onOpenProgress}
+          className="no-print inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#A50034] text-white text-xs font-medium hover:brightness-95 transition-all cursor-pointer whitespace-nowrap shrink-0"
+        >
+          Open By Lesson
+          <ArrowRight className="w-3.5 h-3.5" />
+        </button>
       </div>
 
       {/* Revalidation reminder banner when lesson availability changed */}
@@ -173,8 +186,8 @@ export function OverviewSection({
         </button>
       </div>
 
-      {/* Original HTML dashboard-top layout: 2 donuts (1.55fr) + Division bar chart (0.85fr) */}
-      <div className="grid grid-cols-1 xl:grid-cols-[1.55fr_0.85fr] gap-4 items-stretch print-avoid-break">
+      {/* Original HTML dashboard-top layout: 2 donuts (1.4fr) + Division 3-bar chart (1fr) */}
+      <div className="grid grid-cols-1 xl:grid-cols-[1.4fr_1fr] gap-4 items-stretch print-avoid-break">
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {/* Card 1: Overall Completion Donut */}
           <div className="bg-white rounded-2xl border border-[#E4E8F2] shadow-[0_5px_22px_rgba(25,42,71,0.05)] p-5 flex flex-col">
@@ -223,12 +236,12 @@ export function OverviewSection({
             </div>
             <p className="mt-2 text-[12px] leading-relaxed text-[#64748B]">
               A team counts as complete only when every eligible member has finished all Available lessons (Fully
-              trained = Headcount). Teams without a reported result are shown as pending, not confirmed incomplete.
+              trained = Headcount).
             </p>
           </div>
         </div>
 
-        {/* Card 3: Completion by Division Bar Chart */}
+        {/* Card 3: Completion by Division Bar Chart (IVI, HS, Common) */}
         <div className="bg-white rounded-2xl border border-[#E4E8F2] shadow-[0_5px_22px_rgba(25,42,71,0.05)] p-5 flex flex-col">
           <h2 className="text-[18px] font-bold text-[#202B41]">Completion by Division</h2>
 
@@ -239,13 +252,13 @@ export function OverviewSection({
               ))}
               <div className="h-0" aria-hidden="true" />
 
-              <div className="absolute inset-x-0 bottom-0 flex items-end justify-evenly px-4">
-                <div className="flex flex-col items-center w-[43%]">
+              <div className="absolute inset-x-0 bottom-0 flex items-end justify-evenly px-3 gap-2">
+                <div className="flex flex-col items-center w-[30%]">
                   <strong className="mb-1.5 text-[13px] font-bold text-[#202B41] tabular-nums">
                     {formatPct(metrics.ivi.rate)}
                   </strong>
                   <div
-                    className="w-[min(90px,80%)] rounded-t-[9px] transition-all duration-300 ease-out"
+                    className="w-[min(78px,85%)] rounded-t-[9px] transition-all duration-300 ease-out"
                     style={{
                       height: `${iviBarHeight}px`,
                       background: 'linear-gradient(0deg, #6d5df5, #3aade8)',
@@ -254,12 +267,26 @@ export function OverviewSection({
                   />
                 </div>
 
-                <div className="flex flex-col items-center w-[43%]">
+                <div className="flex flex-col items-center w-[30%]">
+                  <strong className="mb-1.5 text-[13px] font-bold text-[#202B41] tabular-nums">
+                    {formatPct(metrics.hs.rate)}
+                  </strong>
+                  <div
+                    className="w-[min(78px,85%)] rounded-t-[9px] transition-all duration-300 ease-out"
+                    style={{
+                      height: `${hsBarHeight}px`,
+                      background: 'linear-gradient(0deg, #0f9b88, #2dd4bf)',
+                    }}
+                    title={`HS: ${metrics.hs.completedCount} / ${metrics.hs.staffCount} staff (${formatPct(metrics.hs.rate)})`}
+                  />
+                </div>
+
+                <div className="flex flex-col items-center w-[30%]">
                   <strong className="mb-1.5 text-[13px] font-bold text-[#202B41] tabular-nums">
                     {formatPct(metrics.common.rate)}
                   </strong>
                   <div
-                    className="w-[min(90px,80%)] rounded-t-[9px] transition-all duration-300 ease-out"
+                    className="w-[min(78px,85%)] rounded-t-[9px] transition-all duration-300 ease-out"
                     style={{
                       height: `${commonBarHeight}px`,
                       background: 'linear-gradient(0deg, #e56a29, #f6b54d)',
@@ -270,28 +297,46 @@ export function OverviewSection({
               </div>
             </div>
 
-            <div className="mt-2.5 flex justify-evenly gap-4 text-center">
-              <div className="w-[43%]">
-                <b className="block text-[13px] text-[#202B41] tabular-nums">
-                  IVI ({metrics.ivi.teamCount} teams)
+            <div className="mt-2.5 flex justify-evenly gap-2 text-center px-3">
+              <div className="w-[30%]">
+                <b className="block text-[12.5px] text-[#202B41] tabular-nums">
+                  IVI ({metrics.ivi.teamCount})
                 </b>
-                <small className="text-[12px] text-[#64748B] tabular-nums">
+                <small className="block text-[11px] text-[#64748B] tabular-nums">
                   {metrics.ivi.completedCount} / {metrics.ivi.staffCount} staff
                 </small>
+                <small className="block text-[10.5px] text-[#6D5BD0] font-medium tabular-nums">
+                  Avg {formatPct(metrics.ivi.avgLessonRate)}
+                </small>
               </div>
-              <div className="w-[43%]">
-                <b className="block text-[13px] text-[#202B41] tabular-nums">
-                  Common ({metrics.common.teamCount} teams)
+              <div className="w-[30%]">
+                <b className="block text-[12.5px] text-[#202B41] tabular-nums">
+                  HS ({metrics.hs.teamCount})
                 </b>
-                <small className="text-[12px] text-[#64748B] tabular-nums">
+                <small className="block text-[11px] text-[#64748B] tabular-nums">
+                  {metrics.hs.completedCount} / {metrics.hs.staffCount} staff
+                </small>
+                <small className="block text-[10.5px] text-[#0F9B88] font-medium tabular-nums">
+                  Avg {formatPct(metrics.hs.avgLessonRate)}
+                </small>
+              </div>
+              <div className="w-[30%]">
+                <b className="block text-[12.5px] text-[#202B41] tabular-nums">
+                  Common ({metrics.common.teamCount})
+                </b>
+                <small className="block text-[11px] text-[#64748B] tabular-nums">
                   {metrics.common.completedCount} / {metrics.common.staffCount} staff
+                </small>
+                <small className="block text-[10.5px] text-[#D97706] font-medium tabular-nums">
+                  Avg {formatPct(metrics.common.avgLessonRate)}
                 </small>
               </div>
             </div>
           </div>
 
-          <p className="mt-4 text-[12px] leading-relaxed text-[#64748B]">
-            IVI: IVI Division + IVI PE Team. Common: Business Management, HR/Supporting, Innovation, and SHEE.
+          <p className="mt-3.5 text-[11.5px] leading-relaxed text-[#64748B]">
+            IVI ({metrics.ivi.teamCount} teams), HS ({metrics.hs.teamCount} teams), and Common ({metrics.common.teamCount}{' '}
+            teams). Bar height shows all-lesson completion rate; &ldquo;Avg&rdquo; shows average across Available lessons.
           </p>
         </div>
       </div>

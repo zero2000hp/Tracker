@@ -89,7 +89,8 @@ export function TeamsSection({
         return true;
       })
       .sort((a, b) => {
-        if (a.division !== b.division) return a.division === 'Common' ? -1 : 1;
+        const order: Record<Division, number> = { IVI: 0, HS: 1, Common: 2 };
+        if (a.division !== b.division) return (order[a.division] ?? 9) - (order[b.division] ?? 9);
         return a.name.localeCompare(b.name, 'en', { sensitivity: 'base' });
       });
   }, [teams, searchQuery, divisionFilter, statusFilter]);
@@ -303,6 +304,7 @@ export function TeamsSection({
             >
               <option value="ALL">All divisions</option>
               <option value="IVI">IVI</option>
+              <option value="HS">HS</option>
               <option value="Common">Common</option>
             </select>
             <div className="flex items-center gap-1 p-1 rounded-lg bg-slate-100 overflow-x-auto">
@@ -369,7 +371,12 @@ export function TeamsSection({
                         rowSpan={divisionCounts[team.division]}
                         className="px-3 py-2 font-bold text-[#202B41] align-middle border-r-2 border-[#E4E8F2] whitespace-nowrap"
                         style={{
-                          backgroundColor: team.division === 'Common' ? '#FFF2E5' : '#EEF2FF',
+                          backgroundColor:
+                            team.division === 'HS'
+                              ? '#ECFDF5'
+                              : team.division === 'Common'
+                              ? '#FFF2E5'
+                              : '#EEF2FF',
                         }}
                       >
                         {team.division}
@@ -517,8 +524,9 @@ export function TeamsSection({
         )}
 
         <p className="px-5 py-3 text-[12px] text-[#64748B] border-t border-[#E8ECF3]">
-          Enter the number of employees who completed ALL currently Available lessons. Completion count must not exceed
-          headcount. A zero before any report is entered means “not yet reported,” not confirmed failure.
+          Enter the number of employees who completed ALL currently Available lessons, or edit individual MS 01–09 lesson
+          counts inside the <span className="font-semibold text-[#202B41]">By Lesson</span> tab. Completion count must
+          not exceed headcount.
         </p>
       </section>
 

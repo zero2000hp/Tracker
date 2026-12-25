@@ -1,13 +1,18 @@
 import * as XLSX from 'xlsx';
 import {
+  ALL_DIVISIONS,
   ELIGIBLE_RANKS,
+  formatMSLabel,
   formatPct,
   getDivisionFromGroup,
+  getTeamLessonDone,
+  getTeamLessonRate,
   getTeamRate,
   getTeamStatus,
   PARENT_GROUPS,
   shortTeamName,
   type DashboardMetrics,
+  type Division,
   type ImportLog,
   type LessonRecord,
   type ProgramSettings,
@@ -230,11 +235,16 @@ function triggerDownload(name: string, content: string, mimeType: string): void 
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+const DIVISION_SORT_ORDER: Record<Division, number> = {
+  IVI: 0,
+  HS: 1,
+  Common: 2,
+};
+
 function sortTeamsOriginalOrder(teams: TeamRecord[]): TeamRecord[] {
   return teams.slice().sort((a, b) => {
-    if (a.division !== b.division) {
-      return a.division === 'Common' ? -1 : 1;
-    }
+    const dDiff = (DIVISION_SORT_ORDER[a.division] ?? 9) - (DIVISION_SORT_ORDER[b.division] ?? 9);
+    if (dDiff !== 0) return dDiff;
     return a.name.localeCompare(b.name, 'en', { sensitivity: 'base' });
   });
 }
@@ -517,12 +527,13 @@ export function exportProgressToExcel(params: {
     ['Teams In Progress', metrics.teamsInProgress, 'Reported with remaining staff'],
     ['Teams Pending', metrics.teamsPending, 'No reported result yet'],
     ['Available Lessons', `${metrics.availableLessons} / ${metrics.totalLessons}`, 'Editable course catalog'],
-    ['IVI Division Completion', `${metrics.ivi.rate.toFixed(1)}%`, `${metrics.ivi.completedCount} / ${metrics.ivi.staffCount} staff (${metrics.ivi.teamCount} teams)`],
-    ['Common Division Completion', `${metrics.common.rate.toFixed(1)}%`, `${metrics.common.completedCount} / ${metrics.common.staffCount} staff (${metrics.common.teamCount} teams)`],
+    ['IVI Division Completion', `${metrics.ivi.rate.toFixed(1)}%`, `${metrics.ivi.completedCount} / ${metrics.ivi.staffCount} staff (${metrics.ivi.teamCount} teams) · Avg lesson ${metrics.ivi.avgLessonRate.toFixed(1)}%`],
+    ['HS Division Completion', `${metrics.hs.rate.toFixed(1)}%`, `${metrics.hs.completedCount} / ${metrics.hs.staffCount} staff (${metrics.hs.teamCount} teams) · Avg lesson ${metrics.hs.avgLessonRate.toFixed(1)}%`],
+    ['Common Division Completion', `${metrics.common.rate.toFixed(1)}%`, `${metrics.common.completedCount} / ${metrics.common.staffCount} staff (${metrics.common.teamCount} teams) · Avg lesson ${metrics.common.avgLessonRate.toFixed(1)}%`],
     ['Formula Note', settings.formulaNote, ''],
   ];
   const summarySheet = XLSX.utils.aoa_to_sheet(summaryRows);
-  summarySheet['!cols'] = [{ wch: 28 }, { wch: 26 }, { wch: 52 }];
+  summarySheet['!cols'] = [{ wch: 28 }, { wch: 26 }, { wch: 64 }];
   XLSX.utils.book_append_sheet(wb, summarySheet, 'Overview');
 
   const sortedTeams = sortTeamsOriginalOrder(teams);
@@ -549,6 +560,68 @@ export function exportProgressToExcel(params: {
     { wch: 11 }, { wch: 14 }, { wch: 13 }, { wch: 10 }, { wch: 28 }, { wch: 22 },
   ];
   XLSX.utils.book_append_sheet(wb, teamsSheet, 'Teams');
+
+  const availableLessons = lessons
+    .filter((l) => l.available)
+    .slice()
+    .sort((a, b) => a.sortOrder - b.sortOrder || a.code.localeCompare(b.code));
+  if (availableLessons.length > 0) {
+    const headerRow = [
+      'Div',
+      'Team',
+      'HC',
+      ...availableLessons.flatMap((l) => [
+        `${formatMSLabel(l.code)} Done`,
+        `${formatMSLabel(l.code)} %`,
+      ]),
+    ];
+    const matrixRows: Array<Array<string | number>> = [headerRow];
+    for (const div of ALL_DIVISIONS) {
+      const divTeams = sortedTeams.filter((t) => t.division === div);
+      if (divTeams.length === 0) continue;
+      for (const t of divTeams) {
+        matrixRows.push([
+          t.division,
+          t.name,
+          t.headcount,
+          ...availableLessons.flatMap((l) => [
+            getTeamLessonDone(t, l.code),
+            `${Math.round(getTeamLessonRate(t, l.code))}%`,
+          ]),
+        ]);
+      }
+      const divHC = divTeams.reduce((s, t) => s + t.headcount, 0);
+      matrixRows.push([
+        '',
+        div === 'Common' ? 'COMMON TOTAL' : `${div} TOTAL`,
+        divHC,
+        ...availableLessons.flatMap((l) => {
+          const done = divTeams.reduce((s, t) => s + getTeamLessonDone(t, l.code), 0);
+          const pct = divHC > 0 ? Math.round((done / divHC) * 100) : 0;
+          return [done, `${pct}%`];
+        }),
+      ]);
+    }
+    const grandHC = sortedTeams.reduce((s, t) => s + t.headcount, 0);
+    matrixRows.push([
+      '',
+      'GRAND TOTAL',
+      grandHC,
+      ...availableLessons.flatMap((l) => {
+        const done = sortedTeams.reduce((s, t) => s + getTeamLessonDone(t, l.code), 0);
+        const pct = grandHC > 0 ? Math.round((done / grandHC) * 100) : 0;
+        return [done, `${pct}%`];
+      }),
+    ]);
+    const matrixSheet = XLSX.utils.aoa_to_sheet(matrixRows);
+    matrixSheet['!cols'] = [
+      { wch: 10 },
+      { wch: 28 },
+      { wch: 7 },
+      ...availableLessons.flatMap(() => [{ wch: 10 }, { wch: 9 }]),
+    ];
+    XLSX.utils.book_append_sheet(wb, matrixSheet, 'By Lesson (MS 01-09)');
+  }
 
   const lessonRows = lessons.map((l) => ({
     Code: l.code.replace('_', ' '),

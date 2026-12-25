@@ -1,8 +1,10 @@
-export type Division = 'IVI' | 'Common';
+export type Division = 'IVI' | 'HS' | 'Common';
 
 export type TeamStatus = 'complete' | 'in_progress' | 'pending';
 
-export type ActiveTab = 'overview' | 'teams' | 'catalog';
+export type ActiveTab = 'overview' | 'progress' | 'teams' | 'catalog';
+
+export const ALL_DIVISIONS: readonly Division[] = ['IVI', 'HS', 'Common'];
 
 export const SCHEMA_LIMITS = {
   TITLE_MAX: 120,
@@ -30,16 +32,18 @@ export const ELIGIBLE_RANKS = [
 ] as const;
 
 export const PARENT_GROUPS = [
-  'LGEVH Business Management Department',
-  'LGEVH HR/Supporting Department',
   'LGEVH IVI Division',
   'LGEVH IVI PE Team',
+  'LGEVH HS Division',
+  'LGEVH Business Management Department',
+  'LGEVH HR/Supporting Department',
   'LGEVH Innovation Team',
   'LGEVH SHEE Team',
 ] as const;
 
 export const DIVISION_GROUPS: Record<Division, string[]> = {
   IVI: ['LGEVH IVI Division', 'LGEVH IVI PE Team'],
+  HS: ['LGEVH HS Division'],
   Common: [
     'LGEVH Business Management Department',
     'LGEVH HR/Supporting Department',
@@ -49,7 +53,9 @@ export const DIVISION_GROUPS: Record<Division, string[]> = {
 };
 
 export function getDivisionFromGroup(group: string): Division {
-  return group === 'LGEVH IVI Division' || group === 'LGEVH IVI PE Team' ? 'IVI' : 'Common';
+  if (group === 'LGEVH IVI Division' || group === 'LGEVH IVI PE Team') return 'IVI';
+  if (group === 'LGEVH HS Division' || group.startsWith('HS')) return 'HS';
+  return 'Common';
 }
 
 export function shortTeamName(name: string): string {
@@ -75,6 +81,7 @@ export interface TeamRecord {
   group: string;
   headcount: number;
   completedCount: number;
+  lessonDone?: Record<string, number>;
   reported: boolean;
   notes: string;
   sortOrder: number;
@@ -109,6 +116,7 @@ export interface DivisionSummary {
   staffCount: number;
   completedCount: number;
   rate: number;
+  avgLessonRate: number;
   teamsComplete: number;
 }
 
@@ -116,6 +124,7 @@ export interface DashboardMetrics {
   totalStaff: number;
   fullyTrained: number;
   overallRate: number;
+  avgLessonRate: number;
   totalTeams: number;
   teamsComplete: number;
   teamsInProgress: number;
@@ -124,6 +133,7 @@ export interface DashboardMetrics {
   availableLessons: number;
   totalLessons: number;
   ivi: DivisionSummary;
+  hs: DivisionSummary;
   common: DivisionSummary;
   topTeams: TeamRecord[];
   attentionTeams: TeamRecord[];
@@ -140,8 +150,40 @@ export function getTeamRate(team: TeamRecord): number {
   return Math.min(100, (team.completedCount / team.headcount) * 100);
 }
 
+export function getTeamLessonDone(team: TeamRecord, lessonCode: string): number {
+  const val = team.lessonDone?.[lessonCode];
+  if (typeof val === 'number' && Number.isFinite(val)) {
+    return Math.max(0, Math.min(team.headcount, Math.round(val)));
+  }
+  return 0;
+}
+
+export function getTeamLessonRate(team: TeamRecord, lessonCode: string): number {
+  if (team.headcount <= 0) return 0;
+  return Math.min(100, (getTeamLessonDone(team, lessonCode) / team.headcount) * 100);
+}
+
+export function computeMinCompletedFromLessons(
+  lessonDone: Record<string, number>,
+  availableCodes: string[],
+  headcount: number
+): number {
+  if (availableCodes.length === 0 || headcount <= 0) return 0;
+  let minVal = headcount;
+  for (const code of availableCodes) {
+    const val = typeof lessonDone[code] === 'number' ? lessonDone[code] : 0;
+    if (val < minVal) minVal = val;
+  }
+  return Math.max(0, Math.min(headcount, Math.round(minVal)));
+}
+
 export function formatPct(value: number): string {
   return `${value.toFixed(1)}%`;
+}
+
+export function formatMSLabel(code: string): string {
+  const match = code.match(/(\d+)/);
+  return match ? `MS ${match[1].padStart(2, '0')}` : code.replace(/^EP_/i, 'EP ');
 }
 
 export function slugifyId(text: string): string {

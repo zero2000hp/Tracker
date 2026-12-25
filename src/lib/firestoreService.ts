@@ -19,6 +19,7 @@ import {
   buildSeedTeams,
 } from '../data/seedData';
 import {
+  computeMinCompletedFromLessons,
   SCHEMA_LIMITS,
   slugifyId,
   type Division,
@@ -34,6 +35,12 @@ const PROGRAM_DOC_ID = 'program';
 const TEAMS_PATH = 'teams';
 const LESSONS_PATH = 'lessons';
 const IMPORT_LOGS_PATH = 'importLogs';
+
+const DIVISION_SORT_ORDER: Record<Division, number> = {
+  IVI: 0,
+  HS: 1,
+  Common: 2,
+};
 
 function clampText(value: string, max: number): string {
   return value.trim().slice(0, max);
@@ -78,7 +85,7 @@ export function subscribeToDashboardData(callbacks: DashboardDataCallbacks): () 
 
   const teamsQuery = query(
     collection(db, TEAMS_PATH),
-    where('division', 'in', ['IVI', 'Common']),
+    where('division', 'in', ['IVI', 'HS', 'Common']),
     limit(200)
   );
   const unsubTeams = onSnapshot(
@@ -90,7 +97,8 @@ export function subscribeToDashboardData(callbacks: DashboardDataCallbacks): () 
           ...(d.data() as Omit<TeamRecord, 'id'>),
         }))
         .sort((a, b) => {
-          if (a.division !== b.division) return a.division === 'Common' ? -1 : 1;
+          const dDiff = (DIVISION_SORT_ORDER[a.division] ?? 9) - (DIVISION_SORT_ORDER[b.division] ?? 9);
+          if (dDiff !== 0) return dDiff;
           return a.name.localeCompare(b.name, 'en', { sensitivity: 'base' });
         });
       callbacks.onTeams(rows);
@@ -161,50 +169,47 @@ export function subscribeToDashboardData(callbacks: DashboardDataCallbacks): () 
   };
 }
 
-// Seeds exact 27 LGEVH teams & 30 EP lessons on first run, and automatically upgrades
-// earlier placeholder seed docs (team_01 / lesson_01 with placeholder title) cleanly.
+// Seeds all 55 exact teams (IVI 271, HS 533, Common 123 = 927 HC) with MS 01–09 lessonDone counts.
+// Automatically upgrades once if existing Firestore data only has the previous 27-team (no HS) seed.
 export async function ensureInitialSeed(): Promise<boolean> {
   const settingsRef = doc(db, SETTINGS_PATH, PROGRAM_DOC_ID);
   try {
     const snap = await getDoc(settingsRef);
     const teamsSnap = await getDocs(
-      query(collection(db, TEAMS_PATH), where('division', 'in', ['IVI', 'Common']), limit(200))
+      query(collection(db, TEAMS_PATH), where('division', 'in', ['IVI', 'HS', 'Common']), limit(200))
     );
     const lessonsSnap = await getDocs(
       query(collection(db, LESSONS_PATH), where('available', 'in', [true, false]), limit(200))
     );
 
-    const hasPlaceholderTeams =
-      teamsSnap.docs.some((d) => d.id === 'team_01' && !String(d.data().name || '').startsWith('LGEVH '));
-    const hasPlaceholderLessons =
-      lessonsSnap.docs.some(
-        (d) => d.id === 'lesson_01' && d.data().title === 'Introduction to AX Copilot Workspace'
-      );
+    const hasNewThreeDivisionSeed = teamsSnap.docs.some((d) => d.data()?.division === 'HS');
+    const needsFreshSeed =
+      !snap.exists() ||
+      snap.data()?.seeded !== true ||
+      teamsSnap.empty ||
+      lessonsSnap.empty ||
+      !hasNewThreeDivisionSeed;
 
-    const needsFreshSeed = !snap.exists() || snap.data()?.seeded !== true || teamsSnap.empty || lessonsSnap.empty;
-    if (!needsFreshSeed && !hasPlaceholderTeams && !hasPlaceholderLessons) {
+    if (!needsFreshSeed) {
       return false;
     }
 
     const batch = writeBatch(db);
+    batch.set(settingsRef, buildDefaultSettings());
 
-    if (needsFreshSeed) {
-      batch.set(settingsRef, buildDefaultSettings());
-    }
-
-    if (needsFreshSeed || hasPlaceholderTeams) {
-      for (const oldDoc of teamsSnap.docs) {
-        if (oldDoc.id.startsWith('team_') && /^team_\d+$/.test(oldDoc.id)) {
-          batch.delete(oldDoc.ref);
-        }
-      }
-      for (const team of buildSeedTeams()) {
-        const { id, ...data } = team;
-        batch.set(doc(db, TEAMS_PATH, id), data);
+    // Delete legacy seed docs (team_01.., org0_0..) when upgrading to the 55-team 3-division dataset
+    for (const oldDoc of teamsSnap.docs) {
+      if (oldDoc.id.startsWith('team_') || oldDoc.id.startsWith('org')) {
+        batch.delete(oldDoc.ref);
       }
     }
 
-    if (needsFreshSeed || hasPlaceholderLessons) {
+    for (const team of buildSeedTeams()) {
+      const { id, ...data } = team;
+      batch.set(doc(db, TEAMS_PATH, id), data);
+    }
+
+    if (lessonsSnap.empty) {
       for (const lesson of buildSeedLessons()) {
         const { id, ...data } = lesson;
         batch.set(doc(db, LESSONS_PATH, id), data);
@@ -215,6 +220,64 @@ export async function ensureInitialSeed(): Promise<boolean> {
     return true;
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, `${SETTINGS_PATH}/${PROGRAM_DOC_ID}`);
+  }
+}
+
+export async function resetToOfficialImageDataset(
+  existingTeams: TeamRecord[],
+  existingLessons: LessonRecord[]
+): Promise<void> {
+  const batch = writeBatch(db);
+  batch.set(doc(db, SETTINGS_PATH, PROGRAM_DOC_ID), buildDefaultSettings());
+
+  const newTeams = buildSeedTeams();
+  const newIds = new Set(newTeams.map((t) => t.id));
+  for (const old of existingTeams) {
+    if (!newIds.has(old.id)) {
+      batch.delete(doc(db, TEAMS_PATH, old.id));
+    }
+  }
+  for (const team of newTeams) {
+    const { id, ...data } = team;
+    batch.set(doc(db, TEAMS_PATH, id), data);
+  }
+  if (existingLessons.length === 0) {
+    for (const lesson of buildSeedLessons()) {
+      const { id, ...data } = lesson;
+      batch.set(doc(db, LESSONS_PATH, id), data);
+    }
+  }
+  try {
+    await batch.commit();
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, TEAMS_PATH);
+  }
+}
+
+export async function updateTeamLessonDone(
+  team: TeamRecord,
+  lessonCode: string,
+  count: number,
+  availableCodes: string[]
+): Promise<void> {
+  const safeVal = clampInt(count, 0, team.headcount);
+  const nextMap: Record<string, number> = {
+    ...(team.lessonDone || {}),
+    [lessonCode]: safeVal,
+  };
+  const nextCompleted = computeMinCompletedFromLessons(nextMap, availableCodes, team.headcount);
+  const hasAny = Object.values(nextMap).some((v) => v > 0);
+  const updatedAt = new Date().toISOString();
+
+  try {
+    await updateDoc(doc(db, TEAMS_PATH, team.id), {
+      lessonDone: nextMap,
+      completedCount: nextCompleted,
+      reported: hasAny || team.reported,
+      updatedAt,
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `${TEAMS_PATH}/${team.id}`);
   }
 }
 
@@ -248,6 +311,26 @@ export async function updateTeamInlineCounts(
   const safeHC = clampInt(headcount, 0, SCHEMA_LIMITS.HEADCOUNT_MAX);
   const safeCompleted = clampInt(completedCount, 0, safeHC);
   const updatedAt = new Date().toISOString();
+
+  // Clamp any existing per-lesson entries so they never exceed the new headcount
+  if (team.lessonDone) {
+    const clampedMap: Record<string, number> = {};
+    for (const [k, v] of Object.entries(team.lessonDone)) {
+      clampedMap[k] = Math.min(safeHC, Math.max(0, Math.round(Number(v) || 0)));
+    }
+    try {
+      await updateDoc(doc(db, TEAMS_PATH, team.id), {
+        headcount: safeHC,
+        completedCount: safeCompleted,
+        lessonDone: clampedMap,
+        reported: true,
+        updatedAt,
+      });
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `${TEAMS_PATH}/${team.id}`);
+    }
+    return;
+  }
 
   try {
     await updateDoc(doc(db, TEAMS_PATH, team.id), {
@@ -290,15 +373,20 @@ export async function saveTeam(input: {
   group: string;
   headcount: number;
   completedCount: number;
+  lessonDone?: Record<string, number>;
   reported: boolean;
   notes: string;
   sortOrder: number;
 }): Promise<string> {
   const name = clampText(input.name, SCHEMA_LIMITS.TEAM_NAME_MAX);
   if (!name) throw new Error('Team name is required.');
-  const group =
-    clampText(input.group, SCHEMA_LIMITS.GROUP_MAX) ||
-    (input.division === 'IVI' ? 'LGEVH IVI Division' : 'LGEVH Business Management Department');
+  const defaultGroup =
+    input.division === 'IVI'
+      ? 'LGEVH IVI Division'
+      : input.division === 'HS'
+      ? 'LGEVH HS Division'
+      : 'LGEVH Business Management Department';
+  const group = clampText(input.group, SCHEMA_LIMITS.GROUP_MAX) || defaultGroup;
   const headcount = clampInt(input.headcount, 0, SCHEMA_LIMITS.HEADCOUNT_MAX);
   const completedCount = clampInt(input.completedCount, 0, headcount);
   const notes = clampText(input.notes, SCHEMA_LIMITS.NOTES_MAX);
@@ -306,12 +394,20 @@ export async function saveTeam(input: {
   const updatedAt = new Date().toISOString();
 
   const teamId = input.id || `custom_${slugifyId(name)}_${Date.now().toString(36).slice(-4)}`;
+  const clampedLessonDone: Record<string, number> = {};
+  if (input.lessonDone) {
+    for (const [k, v] of Object.entries(input.lessonDone)) {
+      clampedLessonDone[k] = clampInt(Number(v) || 0, 0, headcount);
+    }
+  }
+
   const payload = {
     name,
     division: input.division,
     group,
     headcount,
     completedCount,
+    ...(input.lessonDone ? { lessonDone: clampedLessonDone } : {}),
     reported: input.reported,
     notes,
     sortOrder,
@@ -588,12 +684,16 @@ export async function applyHeadcountImport(params: {
     const name = clampText(nt.name, SCHEMA_LIMITS.TEAM_NAME_MAX);
     if (!name) continue;
     const teamId = `custom_${slugifyId(name)}_${Date.now().toString(36).slice(-4)}`;
+    const defaultGroup =
+      nt.division === 'IVI'
+        ? 'LGEVH IVI Division'
+        : nt.division === 'HS'
+        ? 'LGEVH HS Division'
+        : 'LGEVH Business Management Department';
     batch.set(doc(db, TEAMS_PATH, teamId), {
       name,
       division: nt.division,
-      group:
-        clampText(nt.group, SCHEMA_LIMITS.GROUP_MAX) ||
-        (nt.division === 'IVI' ? 'LGEVH IVI Division' : 'LGEVH Business Management Department'),
+      group: clampText(nt.group, SCHEMA_LIMITS.GROUP_MAX) || defaultGroup,
       headcount: clampInt(nt.headcount, 0, SCHEMA_LIMITS.HEADCOUNT_MAX),
       completedCount: 0,
       reported: false,

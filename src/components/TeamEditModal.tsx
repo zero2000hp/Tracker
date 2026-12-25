@@ -21,6 +21,7 @@ interface TeamEditModalProps {
     group: string;
     headcount: number;
     completedCount: number;
+    lessonDone?: Record<string, number>;
     reported: boolean;
     notes: string;
     sortOrder: number;
@@ -117,6 +118,7 @@ export function TeamEditModal({
           group: group.trim() || DIVISION_GROUPS[division][0],
           headcount: Math.round(parsedHeadcount),
           completedCount: Math.round(parsedCompleted),
+          lessonDone: team?.lessonDone,
           reported: effectiveReported,
           notes,
           sortOrder: team?.sortOrder ?? defaultSortOrder,
@@ -214,6 +216,7 @@ export function TeamEditModal({
                     className="w-full px-2.5 py-2 text-[13px] rounded-lg border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-400"
                   >
                     <option value="IVI">IVI</option>
+                    <option value="HS">HS</option>
                     <option value="Common">Common</option>
                   </select>
                 </div>

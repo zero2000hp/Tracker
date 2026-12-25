@@ -25,7 +25,7 @@ service cloud.firestore {
     }
 
     function isValidDivision(div) {
-      return div == 'IVI' || div == 'Common';
+      return div == 'IVI' || div == 'HS' || div == 'Common';
     }
 
     function isValidProgramSettings(data) {
@@ -44,12 +44,13 @@ service cloud.firestore {
 
     function isValidTeam(data) {
       return data.keys().hasAll(['name', 'division', 'group', 'headcount', 'completedCount', 'reported', 'notes', 'sortOrder', 'updatedAt'])
-        && data.keys().hasOnly(['name', 'division', 'group', 'headcount', 'completedCount', 'reported', 'notes', 'sortOrder', 'updatedAt'])
+        && data.keys().hasOnly(['name', 'division', 'group', 'headcount', 'completedCount', 'lessonDone', 'reported', 'notes', 'sortOrder', 'updatedAt'])
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
         && isValidDivision(data.division)
         && data.group is string && data.group.size() >= 1 && data.group.size() <= 80
         && data.headcount is number && data.headcount >= 0 && data.headcount <= 10000
         && data.completedCount is number && data.completedCount >= 0 && data.completedCount <= data.headcount
+        && (!('lessonDone' in data) || (data.lessonDone is map && data.lessonDone.size() <= 60))
         && data.reported is bool
         && data.notes is string && data.notes.size() <= 500
         && data.sortOrder is number && data.sortOrder >= 0 && data.sortOrder <= 10000
@@ -100,12 +101,16 @@ service cloud.firestore {
     // Teams collection (aggregated metrics only, no employee PII)
     match /teams/{teamId} {
       allow get: if isValidId(teamId);
-      allow list: if resource.data.division == 'IVI' || resource.data.division == 'Common';
+      allow list: if resource.data.division == 'IVI' || resource.data.division == 'HS' || resource.data.division == 'Common';
       allow create: if isValidId(teamId) && isValidTeam(incoming());
       allow update: if isValidId(teamId) && isValidTeam(incoming())
         && (
           incoming().diff(existing()).affectedKeys().hasOnly(['completedCount', 'reported', 'notes', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['lessonDone', 'completedCount', 'reported', 'updatedAt'])
           || incoming().diff(existing()).affectedKeys().hasOnly(['headcount', 'completedCount', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['headcount', 'completedCount', 'lessonDone', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['headcount', 'completedCount', 'lessonDone', 'reported', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['name', 'division', 'group', 'headcount', 'completedCount', 'lessonDone', 'reported', 'notes', 'sortOrder', 'updatedAt'])
           || incoming().diff(existing()).affectedKeys().hasOnly(['name', 'division', 'group', 'headcount', 'completedCount', 'reported', 'notes', 'sortOrder', 'updatedAt'])
         );
       allow delete: if isValidId(teamId);

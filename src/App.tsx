@@ -12,6 +12,7 @@ import { ClipboardExcelModal } from './components/ClipboardExcelModal';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { ImportExcelModal } from './components/ImportExcelModal';
 import { LessonEditModal } from './components/LessonEditModal';
+import { LessonMatrixSection } from './components/LessonMatrixSection';
 import { OverviewSection } from './components/OverviewSection';
 import { PrintReport } from './components/PrintReport';
 import { TeamEditModal } from './components/TeamEditModal';
@@ -39,6 +40,7 @@ import {
   subscribeToDashboardData,
   toggleLessonAvailability,
   updateTeamInlineCounts,
+  updateTeamLessonDone,
   updateTeamProgress,
 } from './lib/firestoreService';
 import { computeDashboardMetrics } from './lib/metrics';
@@ -246,6 +248,20 @@ function DashboardApp() {
     }
   };
 
+  const handleUpdateTeamLessonDone = async (
+    team: TeamRecord,
+    lessonCode: string,
+    count: number,
+    availableCodes: string[]
+  ) => {
+    try {
+      await updateTeamLessonDone(team, lessonCode, count, availableCodes);
+      showToast(`Saved ${team.name} · ${formatLessonCode(lessonCode)} = ${count}/${team.headcount}.`);
+    } catch {
+      showToast(`Failed to update ${team.name} (${formatLessonCode(lessonCode)}).`, 'error');
+    }
+  };
+
   const handleSaveTeamFull = async (input: {
     id?: string;
     name: string;
@@ -253,6 +269,7 @@ function DashboardApp() {
     group: string;
     headcount: number;
     completedCount: number;
+    lessonDone?: Record<string, number>;
     reported: boolean;
     notes: string;
     sortOrder: number;
@@ -498,9 +515,10 @@ function DashboardApp() {
             </div>
           </div>
 
-          <nav className="mt-5 flex items-center gap-6 border-t border-white/15 pt-3 text-[13px] font-medium">
+          <nav className="mt-5 flex items-center gap-6 border-t border-white/15 pt-3 text-[13px] font-medium overflow-x-auto">
             {([
               { id: 'overview', label: 'Overview' },
+              { id: 'progress', label: `By Lesson (${metrics.availableLessons})` },
               { id: 'teams', label: `Teams (${teams.length})` },
               { id: 'catalog', label: `Course Catalog (${metrics.availableLessons}/${metrics.totalLessons})` },
             ] as const).map((tab) => {
@@ -555,8 +573,15 @@ function DashboardApp() {
                   metrics={metrics}
                   onDismissRevalidation={handleDismissRevalidation}
                   onOpenCatalog={() => setActiveTab('catalog')}
+                  onOpenProgress={() => setActiveTab('progress')}
                   onOpenTeams={() => setActiveTab('teams')}
                   onEditTeam={openEditTeam}
+                />
+                <LessonMatrixSection
+                  teams={teams}
+                  lessons={lessons}
+                  onUpdateLessonDone={handleUpdateTeamLessonDone}
+                  onNotifyError={(msg) => showToast(msg, 'error')}
                 />
                 <TeamsSection
                   teams={teams}
@@ -583,6 +608,15 @@ function DashboardApp() {
                   onAddLesson={openAddLesson}
                 />
               </>
+            )}
+
+            {activeTab === 'progress' && (
+              <LessonMatrixSection
+                teams={teams}
+                lessons={lessons}
+                onUpdateLessonDone={handleUpdateTeamLessonDone}
+                onNotifyError={(msg) => showToast(msg, 'error')}
+              />
             )}
 
             {activeTab === 'teams' && (

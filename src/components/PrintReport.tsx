@@ -50,17 +50,32 @@ export function PrintReport({ settings, metrics, teams, lessons }: PrintReportPr
         </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-3 mb-4 text-[11px]">
+      <div className="grid grid-cols-3 gap-3 mb-4 text-[11px]">
         <div className="border border-slate-200 rounded-lg p-3">
           <p className="font-semibold">IVI Division ({metrics.ivi.teamCount} teams)</p>
           <p className="tabular-nums text-slate-700 mt-0.5">
             {metrics.ivi.completedCount} / {metrics.ivi.staffCount} staff · {formatPct(metrics.ivi.rate)}
+          </p>
+          <p className="tabular-nums text-[10px] text-slate-500 mt-0.5">
+            Avg lesson: {formatPct(metrics.ivi.avgLessonRate)}
+          </p>
+        </div>
+        <div className="border border-slate-200 rounded-lg p-3">
+          <p className="font-semibold">HS Division ({metrics.hs.teamCount} teams)</p>
+          <p className="tabular-nums text-slate-700 mt-0.5">
+            {metrics.hs.completedCount} / {metrics.hs.staffCount} staff · {formatPct(metrics.hs.rate)}
+          </p>
+          <p className="tabular-nums text-[10px] text-slate-500 mt-0.5">
+            Avg lesson: {formatPct(metrics.hs.avgLessonRate)}
           </p>
         </div>
         <div className="border border-slate-200 rounded-lg p-3">
           <p className="font-semibold">Common Division ({metrics.common.teamCount} teams)</p>
           <p className="tabular-nums text-slate-700 mt-0.5">
             {metrics.common.completedCount} / {metrics.common.staffCount} staff · {formatPct(metrics.common.rate)}
+          </p>
+          <p className="tabular-nums text-[10px] text-slate-500 mt-0.5">
+            Avg lesson: {formatPct(metrics.common.avgLessonRate)}
           </p>
         </div>
       </div>
